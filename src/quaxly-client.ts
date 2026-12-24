@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const DEFAULT_BASE_URL = process.env.QUAXLY_MCP_URL || 'http://127.0.0.1:27182';
 const DEBUG_LOG_PATH = path.join(os.tmpdir(), 'agy-ptcg-mcp', 'debug-log.jsonl');
+const DEBUG_RING_MAX = 30;
 
 let cursorMatchId: string | null = null;
 let lastSeenEventSeq = 0;
@@ -11,13 +12,29 @@ let lastLoggedMatchId: string | null = null;
 let lastActionKey: string | null = null;
 let lastActionTurn: number | null = null;
 let lastActionSeq: number | null = null;
+let lastSeenDebugMarkCount: number | null = null;
+const debugRing: Record<string, unknown>[] = [];
 
 function logDebugEntry(entry: Record<string, unknown>) {
+  debugRing.push({
+    ts: new Date().toLocaleString('sv-SE'),
+    ...entry,
+  });
+  if (debugRing.length > DEBUG_RING_MAX) {
+    debugRing.shift();
+  }
+}
+
+function flushDebugRingOnHotkey(markCount: number) {
   try {
     fs.mkdirSync(path.dirname(DEBUG_LOG_PATH), { recursive: true });
     const record = {
       ts: new Date().toLocaleString('sv-SE'),
-      ...entry,
+      trigger: 'hotkey_F9',
+      markCount,
+      matchId: cursorMatchId,
+      lastSeenEventSeq,
+      recentOps: [...debugRing],
     };
     fs.appendFileSync(DEBUG_LOG_PATH, JSON.stringify(record) + '\n', 'utf8');
   } catch {
@@ -54,8 +71,17 @@ export function getLiveStatus() {
   return requestJson('/health');
 }
 
-export function pollLiveState() {
-  return requestJson('/poll');
+export async function pollLiveState() {
+  const poll = await requestJson('/poll');
+  if (typeof poll?.debugMarkCount === 'number') {
+    if (lastSeenDebugMarkCount === null) {
+      lastSeenDebugMarkCount = poll.debugMarkCount;
+    } else if (poll.debugMarkCount > lastSeenDebugMarkCount) {
+      lastSeenDebugMarkCount = poll.debugMarkCount;
+      flushDebugRingOnHotkey(poll.debugMarkCount);
+    }
+  }
+  return poll;
 }
 
 const MAX_CONSECUTIVE_DELTAS = 4;
