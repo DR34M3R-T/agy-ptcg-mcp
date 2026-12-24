@@ -13,7 +13,7 @@ Use the `ptcg-live` MCP server tools (`ptcg_live_*`) to interact directly with t
    - Call `ptcg_live_status` and confirm `ok: true`.
    - Wait for `inLobby: true` before starting a match from the lobby, or proceed directly if `inMatch: true`.
 2. **List / select / start a match**:
-   - Call `ptcg_live_get_decks` to inspect available decks (`id`, `name`, `size`, `validStandard`, `previewCards`).
+   - Call `ptcg_live_get_decks` to inspect available decks (`id`, `name`, `size`, `validStandard`, `previewCards`). Before starting a match with an unfamiliar deck, call `ptcg_live_get_decks(deck_id=..., include_cards=true)` once to review the full 60-card list.
    - Optionally call `ptcg_live_select_deck`, or directly start an offline match via `ptcg_live_start_test_deck`, or queue for an online Ranked/Casual match via `ptcg_live_start_ranked_match` with `deck_id` or `deck_name`.
    - Call `ptcg_live_wait_for_turn` to wait until the match loads and reaches the first actionable prompt.
 3. **Play turns**:
@@ -40,4 +40,5 @@ Use the `ptcg-live` MCP server tools (`ptcg_live_*`) to interact directly with t
 - **Sequencing**: Thin the deck and gather free information (`Ultra Ball`, `Buddy-Buddy Poffin`, `Poké Pad`) *before* drawing (`Lillie's Determination`, `Trade`). Activate draw/search Abilities before committing your Supporter, Energy attachment, or Retreat. Never put branching draw or search actions inside a `batch`.
 - **Fair Prize Awareness**: During your first deck search, scan `available` + `unavailable` to spot whether key 1-ofs (ACE SPEC, Stadium, pivot/draw Pokémon) are prized, and adapt your line without using any external prize-check helper.
 - **Card Text & Rules Verification**: Always call `ptcg_live_get_card_info` before relying on an unfamiliar `*` attack or `[Passive]`/`[Triggered]` ability. For edge-case rules (damage calculation order, Pokémon Checkup, Legendary Stadiums, Mega Evolution ex, Expanded mechanics), consult [references/index.md](references/index.md) and read only the needed file.
+- **Conceding**: Play matches out by default. Only call `ptcg_live_take_action({ type: "concede" })` when explicitly permitted by the user or when the opponent has guaranteed lethal on board and you have zero outs in hand/deck.
 - **Self-Learning Match Notes**: After a match (or before playing a deck you have notes for), you may optionally check or append brief, high-signal takeaways to `ptcg-notes/` in the active workspace (e.g. `ptcg-notes/lessons.md` or `ptcg-notes/<deck-slug>.md`)—recording costly misplays, non-obvious card interactions, or winning lines worth reusing. Keep notes ultra-concise and skip trivial/routine matches.

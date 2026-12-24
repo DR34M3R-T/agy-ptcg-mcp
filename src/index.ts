@@ -211,7 +211,7 @@ registerTool(
 
 registerTool(
   'ptcg_live_get_decks',
-  'List decks in the PTCG Live client with pagination (default 20 decks/page, returning deck name, ID, validity, 2 distinct previewCards, and remainingCount for paging). Pass deck_id/deck_name with include_cards=true to inspect a specific deck list.',
+  'List decks in the PTCG Live client with pagination (default 20 decks/page, returning deck name, ID, validity, 2 distinct previewCards, and remainingCount for paging). Pass deck_id/deck_name with include_cards=true to inspect a specific deck list. Before starting a match with an unfamiliar deck, call this once with deck_id and include_cards=true to review the full 60-card list.',
   {
     page: z
       .number()
@@ -273,7 +273,7 @@ registerTool(
 
 registerTool(
   'ptcg_live_start_test_deck',
-  'Start an offline Test Deck match against the built-in AI using a specified deck (or the active deck), with optional AI deck selection. Requires inLobby=true.',
+  'Start an offline Test Deck match against the built-in AI using a specified deck (or the active deck), with optional AI deck selection. Requires inLobby=true. If unfamiliar with the chosen deck, call ptcg_live_get_decks(deck_id=..., include_cards=true) first.',
   {
     deck_id: z.string().optional().describe('Player deck ID (uses active deck if omitted).'),
     deck_name: z.string().optional().describe('Player deck name if deck_id is omitted.'),
@@ -300,7 +300,7 @@ registerTool(
 
 registerTool(
   'ptcg_live_start_ranked_match',
-  'Select a deck and enter the online Ranked (or Casual) matchmaking queue in PTCG Live. Requires inLobby=true. Call ptcg_live_wait_for_turn afterwards to wait until the match loads.',
+  'Select a deck and enter the online Ranked (or Casual) matchmaking queue in PTCG Live. Requires inLobby=true. If unfamiliar with the chosen deck, call ptcg_live_get_decks(deck_id=..., include_cards=true) first. Call ptcg_live_wait_for_turn afterwards to wait until the match loads.',
   {
     deck_id: z.string().optional().describe('Deck ID to queue with (uses active deck if omitted).'),
     deck_name: z.string().optional().describe('Deck name to queue with if deck_id is omitted.'),
