@@ -171,7 +171,7 @@ registerTool(
       .array(liveSingleActionSchema)
       .min(1)
       .optional()
-      .describe('Optional ordered list of deterministic actions to run serially (e.g. place + attach + evolve + attack). Stops early on error or if a selection prompt appears.'),
+      .describe('Optional ordered list of deterministic actions to run serially (e.g. place + attach + evolve + attack). Stops early on error or if a selection prompt appears. Note: evolving changes the target Pokemon\'s entityId to the evolution card\'s entityId (attach before evolving, or target the evolution card\'s entityId).'),
     wait: z
       .boolean()
       .default(true)
