@@ -1,0 +1,13 @@
+{
+  "name": "agy-ptcg-mcp",
+  "displayName": "PTCG Live MCP",
+  "version": "0.1.0",
+  "logo": "assets/logo.svg",
+  "description": "Standalone Antigravity plugin exposing 10 Pokémon TCG Live MCP tools (via Quaxly.McpBridge) and ptcg-live-player skill for AI playtesting.",
+  "author": "DR34M3R-T",
+  "suggestedPrompts": [
+    "Check PTCG Live decks and start a Test Deck match",
+    "Read the current PTCG Live board state and legal actions",
+    "Play the current turn in PTCG Live using ptcg_live_* tools"
+  ]
+}

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="cardBg" x1="28" y1="14" x2="100" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="goldFrame" x1="26" y1="14" x2="102" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="aiCyan" x1="50" y1="50" x2="78" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle tilted back card for depth -->
+  <rect x="24" y="18" width="68" height="94" rx="10" transform="rotate(-7 58 65)" fill="#334155" stroke="#64748B" stroke-width="2"/>
+
+  <!-- Main upright trading card -->
+  <rect x="30" y="14" width="70" height="98" rx="10" fill="url(#cardBg)" stroke="url(#goldFrame)" stroke-width="4"/>
+
+  <!-- Inner card border -->
+  <rect x="36" y="20" width="58" height="86" rx="6" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Pokeball-inspired emblem -->
+  <path d="M43 62 A22 22 0 0 1 87 62 Z" fill="#EF4444"/>
+  <path d="M43 62 A22 22 0 0 0 87 62 Z" fill="#F8FAFC"/>
+  <circle cx="65" cy="62" r="22" stroke="#0F172A" stroke-width="3"/>
+  <line x1="43" y1="62" x2="87" y2="62" stroke="#0F172A" stroke-width="5"/>
+
+  <!-- Center AI core -->
+  <circle cx="65" cy="62" r="8.5" fill="#0F172A"/>
+  <circle cx="65" cy="62" r="5.5" fill="url(#aiCyan)"/>
+  <circle cx="63.5" cy="60.5" r="1.5" fill="#E0F2FE"/>
+
+  <!-- Upper-right AI 4-point spark -->
+  <path d="M84 26 L85.8 30.2 L90 32 L85.8 33.8 L84 38 L82.2 33.8 L78 32 L82.2 30.2 Z" fill="#38BDF8"/>
+
+  <!-- Bottom tech accent bars -->
+  <rect x="44" y="94" width="24" height="3.5" rx="1.75" fill="#38BDF8" opacity="0.9"/>
+  <rect x="72" y="94" width="14" height="3.5" rx="1.75" fill="#F59E0B" opacity="0.9"/>
+</svg>

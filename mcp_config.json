@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "ptcg-live": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/launcher.mjs"
+      ]
+    }
+  }
+}
