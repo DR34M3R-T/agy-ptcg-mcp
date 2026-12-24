@@ -1,7 +1,29 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 const DEFAULT_BASE_URL = process.env.QUAXLY_MCP_URL || 'http://127.0.0.1:27182';
+const DEBUG_LOG_PATH = path.join(os.tmpdir(), 'agy-ptcg-mcp', 'debug-log.jsonl');
 
 let cursorMatchId: string | null = null;
 let lastSeenEventSeq = 0;
+let lastLoggedMatchId: string | null = null;
+let lastActionKey: string | null = null;
+let lastActionTurn: number | null = null;
+let lastActionSeq: number | null = null;
+
+function logDebugEntry(entry: Record<string, unknown>) {
+  try {
+    fs.mkdirSync(path.dirname(DEBUG_LOG_PATH), { recursive: true });
+    const record = {
+      ts: new Date().toLocaleString('sv-SE'),
+      ...entry,
+    };
+    fs.appendFileSync(DEBUG_LOG_PATH, JSON.stringify(record) + '\n', 'utf8');
+  } catch {
+    // never fail gameplay calls on debug logging
+  }
+}
 
 function syncCursorMatch(matchId?: string | null): boolean {
   if (matchId && matchId !== cursorMatchId) {
@@ -274,6 +296,7 @@ async function waitBetweenBatchSteps(before: any): Promise<{ ok: boolean; stopEa
 }
 
 export async function takeLiveAction(body: Record<string, any>) {
+  const start = Date.now();
   const { wait = true, timeout_ms = 60000, batch, ...actionBody } = body;
 
   if (Array.isArray(batch) && batch.length > 0) {
@@ -292,13 +315,23 @@ export async function takeLiveAction(body: Record<string, any>) {
       });
       if (!res?.ok) {
         const current = await waitForLiveTurn(5000);
-        return {
+        const out = {
           ok: false,
           failedIndex: i,
           executedSteps,
           error: res?.error || 'Batch step failed',
           ...current,
         };
+        logDebugEntry({
+          op: 'take_action_batch',
+          matchId: cursorMatchId,
+          durationMs: Date.now() - start,
+          stepCount: batch.length,
+          failedIndex: i,
+          error: out.error,
+          anomalies: ['ACTION_ERROR'],
+        });
+        return out;
       }
       executedSteps.push(res.executed);
 
@@ -306,6 +339,19 @@ export async function takeLiveAction(body: Record<string, any>) {
         const between = await waitBetweenBatchSteps(lastBefore);
         if (between.stopEarly) {
           const next = await waitForLiveTurn(timeout_ms);
+          const durationMs = Date.now() - start;
+          const anomalies: string[] = [];
+          if (durationMs >= 15000) anomalies.push('SLOW_ACTION');
+          if ((next as any)?.timedOut) anomalies.push('TIMEOUT');
+          logDebugEntry({
+            op: 'take_action_batch',
+            matchId: cursorMatchId,
+            durationMs,
+            stoppedEarly: true,
+            executedSteps,
+            turn: (next as any)?.state?.turnNumber ?? lastBefore?.turnNumber,
+            anomalies: anomalies.length > 0 ? anomalies : undefined,
+          });
           return { ok: true, stoppedEarly: true, executedSteps, ...next };
         }
       }
@@ -320,12 +366,39 @@ export async function takeLiveAction(body: Record<string, any>) {
         requireProgress: true,
         expectSelection: lastType === 'retreat',
       });
+      const durationMs = Date.now() - start;
+      const anomalies: string[] = [];
+      if (durationMs >= 15000) anomalies.push('SLOW_ACTION');
+      if ((next as any)?.timedOut) anomalies.push('TIMEOUT');
+      logDebugEntry({
+        op: 'take_action_batch',
+        matchId: cursorMatchId,
+        durationMs,
+        executedSteps,
+        turn: (next as any)?.state?.turnNumber ?? lastBefore?.turnNumber,
+        anomalies: anomalies.length > 0 ? anomalies : undefined,
+      });
       return { ok: true, executedSteps, ...next };
     }
+    logDebugEntry({
+      op: 'take_action_batch',
+      matchId: cursorMatchId,
+      durationMs: Date.now() - start,
+      executedSteps,
+    });
     return { ok: true, executedSteps };
   }
 
   const before = wait !== false ? await pollLiveState().catch(() => null) : null;
+  const actionKey = JSON.stringify({
+    type: actionBody.type,
+    entityId: actionBody.entityId,
+    targetEntityId: actionBody.targetEntityId,
+    targetPos: actionBody.targetPos,
+    actionGuid: actionBody.actionGuid,
+    selectedIndex: actionBody.selectedIndex,
+  });
+
   const res = await requestJson('/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -341,7 +414,45 @@ export async function takeLiveAction(body: Record<string, any>) {
       requireProgress: true,
       expectSelection: actionBody.type === 'retreat',
     });
+    const durationMs = Date.now() - start;
+    const afterPoll = await pollLiveState().catch(() => null);
+    const anomalies: string[] = [];
+    if (durationMs >= 15000) anomalies.push('SLOW_ACTION');
+    if ((next as any)?.timedOut) anomalies.push('TIMEOUT');
+    if (
+      lastActionKey === actionKey &&
+      before?.turnNumber !== undefined &&
+      before?.turnNumber === afterPoll?.turnNumber &&
+      before?.latestEventSeq === afterPoll?.latestEventSeq &&
+      lastActionTurn === before?.turnNumber &&
+      lastActionSeq === before?.latestEventSeq
+    ) {
+      anomalies.push('REPEAT_NO_PROGRESS');
+    }
+    lastActionKey = actionKey;
+    lastActionTurn = afterPoll?.turnNumber ?? before?.turnNumber ?? null;
+    lastActionSeq = afterPoll?.latestEventSeq ?? before?.latestEventSeq ?? null;
+
+    logDebugEntry({
+      op: 'take_action',
+      matchId: cursorMatchId,
+      action: actionBody.type,
+      durationMs,
+      turn: afterPoll?.turnNumber ?? before?.turnNumber,
+      mode: (next as any)?.mode ?? 'main',
+      anomalies: anomalies.length > 0 ? anomalies : undefined,
+    });
     return { ok: true, executed: res.executed, ...next };
+  }
+  if (!res?.ok) {
+    logDebugEntry({
+      op: 'take_action',
+      matchId: cursorMatchId,
+      action: actionBody.type,
+      durationMs: Date.now() - start,
+      error: res?.error,
+      anomalies: ['ACTION_ERROR'],
+    });
   }
   return res;
 }
@@ -449,6 +560,18 @@ export async function waitForLiveTurn(
         actions.mode === 'selection' ||
         (actions.mode === 'main' && Array.isArray(actions.actions) && actions.actions.length > 0)
       ) {
+        const isNewMatchStart = Boolean(poll.matchId && poll.matchId !== lastLoggedMatchId);
+        if (isNewMatchStart) {
+          lastLoggedMatchId = poll.matchId;
+          if (typeof poll.turnNumber === 'number' && poll.turnNumber > 1) {
+            logDebugEntry({
+              op: 'wait_for_turn',
+              matchId: poll.matchId,
+              turn: poll.turnNumber,
+              anomalies: ['STALE_TURN_ON_START'],
+            });
+          }
+        }
         const state = await getLiveState({ includeSelfEvents, advanceCursor: true, allowDelta: true });
         if (actions.mode === 'selection' && state?.pendingSelection) {
           const hasNewEvents = Array.isArray(state.newEvents) && state.newEvents.length > 0;
@@ -463,17 +586,32 @@ export async function waitForLiveTurn(
     await new Promise((r) => setTimeout(r, 250));
   }
   if (!sawInMatch) {
-    return {
+    const out = {
       ready: false,
       timedOut: true,
       inMatch: false,
       inMatchQueue: Boolean(lastPoll?.inMatchQueue),
       state: lastPoll ?? { inMatch: false },
     };
+    logDebugEntry({
+      op: 'wait_for_turn',
+      inMatch: false,
+      inMatchQueue: out.inMatchQueue,
+      durationMs: Date.now() - start,
+      anomalies: ['TIMEOUT'],
+    });
+    return out;
   }
   const [state, actions] = await Promise.all([
     getLiveState({ includeSelfEvents, advanceCursor: true }),
     getLiveActions(),
   ]);
+  logDebugEntry({
+    op: 'wait_for_turn',
+    matchId: cursorMatchId,
+    durationMs: Date.now() - start,
+    turn: (state as any)?.turnNumber,
+    anomalies: ['TIMEOUT'],
+  });
   return { ready: false, timedOut: true, state, actions: actions.actions ?? [] };
 }
