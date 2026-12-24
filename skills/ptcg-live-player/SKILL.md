@@ -12,10 +12,10 @@ Use the `ptcg-live` MCP server tools (`ptcg_live_*`) to interact directly with t
 1. **Check client readiness**:
    - Call `ptcg_live_status` and confirm `ok: true`.
    - Wait for `inLobby: true` before starting a match from the lobby, or proceed directly if `inMatch: true`.
-2. **List / select / start a Test Deck**:
-   - Call `ptcg_live_get_decks` to inspect available decks (`id`, `name`, `size`).
-   - Optionally call `ptcg_live_select_deck` or directly call `ptcg_live_start_test_deck` with `deck_id` or `deck_name`.
-   - Poll `ptcg_live_status` until `inMatch: true`.
+2. **List / select / start a match**:
+   - Call `ptcg_live_get_decks` to inspect available decks (`id`, `name`, `size`, `validStandard`, `previewCards`).
+   - Optionally call `ptcg_live_select_deck`, or directly start an offline match via `ptcg_live_start_test_deck`, or queue for an online Ranked/Casual match via `ptcg_live_start_ranked_match` with `deck_id` or `deck_name`.
+   - Call `ptcg_live_wait_for_turn` to wait until the match loads and reaches the first actionable prompt.
 3. **Play turns**:
    - Start with `ptcg_live_wait_for_turn` to wait for the first actionable main phase or `pendingSelection` prompt. It returns compact board state (short IDs `e1`/`a1` and `PRIVATE*` for face-down prizes, aggregated `discard`/`lostZone` counts, omitted empty/default fields; hand cards omit `tag` and only Pokémon keep `cardSourceId`) plus unseen single-line `newEvents` (opponent/system events plus whitelisted self draws, prizes, coin flips, and reveals).
    - **Section-level delta snapshots**: Within the same turn, `state` may include `delta: true` where unchanged non-empty sections (`stadium`, `opponent`, `self.active`, `self.bench`, `self.hand`, `self.discard`, `self.lostZone`) are marked `"<no-change>"` (omitted if still empty, `null` if newly cleared). Full snapshots omit `delta` and automatically refresh on turn/phase boundaries, opponent/system events, every 5th step (`MAX_CONSECUTIVE_DELTAS = 4`), or via explicit `ptcg_live_get_state`.

@@ -235,9 +235,9 @@ type WaitAfterSnapshot = {
 
 function hasProgressed(poll: any, snap?: WaitAfterSnapshot, sawProcessing = false, elapsedMs = 0): boolean {
   if (!snap?.requireProgress) return true;
-  if (poll?.isOperationProcessing) return false;
   if (poll?.gameOver) return true;
   if (poll?.hasSelection && poll?.selectionId !== snap.selectionId) return true;
+  if (poll?.isOperationProcessing) return false;
   if (snap.expectSelection && !poll?.hasSelection && elapsedMs < 2500) return false;
   if (poll?.turnNumber !== snap.turnNumber) return true;
   if (poll?.latestEventSeq !== snap.latestEventSeq) return true;
@@ -388,6 +388,19 @@ export function startLiveTestDeck(body: {
   });
 }
 
+export function startLiveMatchmaking(body: {
+  deckId?: string;
+  deckName?: string;
+  gameMode?: string;
+  gameplayType?: string;
+}) {
+  return requestJson('/decks/matchmaking', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
 export function getLiveCardInfo(options: { ids?: string[]; names?: string[] }) {
   const params = new URLSearchParams();
   if (options.ids && options.ids.length > 0) params.set('ids', options.ids.join(','));
@@ -404,12 +417,20 @@ export async function waitForLiveTurn(
   const start = Date.now();
   const deadline = start + timeoutMs;
   let sawProcessing = false;
+  let sawInMatch = Boolean(waitAfter);
+  let lastPoll: any = null;
 
   while (Date.now() < deadline) {
     const poll = await pollLiveState();
+    lastPoll = poll;
     if (!poll.inMatch) {
-      return { ready: false, inMatch: false, state: poll };
+      if (sawInMatch) {
+        return { ready: false, inMatch: false, state: poll };
+      }
+      await new Promise((r) => setTimeout(r, 500));
+      continue;
     }
+    sawInMatch = true;
     if (poll.isOperationProcessing) {
       sawProcessing = true;
     }
@@ -419,7 +440,7 @@ export async function waitForLiveTurn(
       poll.gameOver ||
       poll.hasSelection ||
       (!poll.isOperationProcessing &&
-        ((poll.isMyTurn && poll.canPerformNewActions) || (poll.isSetupPhase && poll.canEndTurn) || poll.isSetupPhase));
+        ((poll.isMyTurn && poll.canPerformNewActions) || (poll.isSetupPhase && !poll.setupReady)));
 
     if (progressed && maybeReady) {
       const actions = await getLiveActions();
@@ -440,6 +461,15 @@ export async function waitForLiveTurn(
       }
     }
     await new Promise((r) => setTimeout(r, 250));
+  }
+  if (!sawInMatch) {
+    return {
+      ready: false,
+      timedOut: true,
+      inMatch: false,
+      inMatchQueue: Boolean(lastPoll?.inMatchQueue),
+      state: lastPoll ?? { inMatch: false },
+    };
   }
   const [state, actions] = await Promise.all([
     getLiveState({ includeSelfEvents, advanceCursor: true }),

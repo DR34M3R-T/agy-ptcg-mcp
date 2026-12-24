@@ -9,6 +9,7 @@ import {
   getLiveState,
   getLiveStatus,
   selectLiveDeck,
+  startLiveMatchmaking,
   startLiveTestDeck,
   takeLiveAction,
   waitForLiveTurn,
@@ -293,6 +294,32 @@ registerTool(
         aiDeckId: ai_deck_id,
         aiDeckName: ai_deck_name,
         enableTimers: enable_timers,
+      })
+    )
+);
+
+registerTool(
+  'ptcg_live_start_ranked_match',
+  'Select a deck and enter the online Ranked (or Casual) matchmaking queue in PTCG Live. Requires inLobby=true. Call ptcg_live_wait_for_turn afterwards to wait until the match loads.',
+  {
+    deck_id: z.string().optional().describe('Deck ID to queue with (uses active deck if omitted).'),
+    deck_name: z.string().optional().describe('Deck name to queue with if deck_id is omitted.'),
+    game_mode: z
+      .enum(['Standard', 'Expanded', 'TrainerTrials'])
+      .default('Standard')
+      .describe('Game format/mode (default Standard).'),
+    gameplay_type: z
+      .enum(['Ranked', 'Casual'])
+      .default('Ranked')
+      .describe('Matchmaking queue type: Ranked (default) or Casual.'),
+  },
+  async ({ deck_id, deck_name, game_mode, gameplay_type }) =>
+    ok(
+      await startLiveMatchmaking({
+        deckId: deck_id,
+        deckName: deck_name,
+        gameMode: game_mode,
+        gameplayType: gameplay_type,
       })
     )
 );
