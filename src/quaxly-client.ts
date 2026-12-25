@@ -295,11 +295,12 @@ function hasProgressed(poll: any, snap?: WaitAfterSnapshot, sawProcessing = fals
   return false;
 }
 
-async function waitBetweenBatchSteps(before: any): Promise<{ ok: boolean; stopEarly?: boolean }> {
+async function waitBetweenBatchSteps(before: any, stepType?: string): Promise<{ ok: boolean; stopEarly?: boolean }> {
+  const isEvolve = stepType === 'evolve';
   const deadline = Date.now() + 4000;
   const start = Date.now();
   let sawProcessing = false;
-  await new Promise((r) => setTimeout(r, 150));
+  await new Promise((r) => setTimeout(r, isEvolve ? 500 : 300));
 
   while (Date.now() < deadline) {
     const poll = await pollLiveState();
@@ -312,8 +313,9 @@ async function waitBetweenBatchSteps(before: any): Promise<{ ok: boolean; stopEa
       poll.latestEventSeq !== before?.latestEventSeq ||
       poll.turnNumber !== before?.turnNumber ||
       sawProcessing ||
-      Date.now() - start >= 500
+      Date.now() - start >= (isEvolve ? 900 : 650)
     ) {
+      await new Promise((r) => setTimeout(r, isEvolve ? 400 : 200));
       return { ok: true, stopEarly: false };
     }
     await new Promise((r) => setTimeout(r, 200));
@@ -362,7 +364,7 @@ export async function takeLiveAction(body: Record<string, any>) {
       executedSteps.push(res.executed);
 
       if (i < batch.length - 1) {
-        const between = await waitBetweenBatchSteps(lastBefore);
+        const between = await waitBetweenBatchSteps(lastBefore, lastType);
         if (between.stopEarly) {
           const next = await waitForLiveTurn(timeout_ms);
           const durationMs = Date.now() - start;

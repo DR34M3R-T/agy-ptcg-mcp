@@ -19,8 +19,8 @@ Use the `ptcg-live` MCP server tools (`ptcg_live_*`) to interact directly with t
 3. **Play turns**:
    - Start with `ptcg_live_wait_for_turn` to wait for the first actionable main phase or `pendingSelection` prompt. It returns compact board state (short IDs `e1`/`a1` and `PRIVATE*` for face-down prizes, aggregated `discard`/`lostZone` counts, omitted empty/default fields; hand cards omit `tag` and only Pokémon keep `cardSourceId`) plus unseen single-line `newEvents` (opponent/system events plus whitelisted self draws, prizes, coin flips, and reveals).
    - **Section-level delta snapshots**: Within the same turn, `state` may include `delta: true` where unchanged non-empty sections (`stadium`, `opponent`, `self.active`, `self.bench`, `self.hand`, `self.discard`, `self.lostZone`) are marked `"<no-change>"` (omitted if still empty, `null` if newly cleared). Full snapshots omit `delta` and automatically refresh on turn/phase boundaries, opponent/system events, every 5th step (`MAX_CONSECUTIVE_DELTAS = 4`), or via explicit `ptcg_live_get_state`.
-   - Pokemon `actions` are compact signature strings:
-     - Attacks: `"Rampaging Thunder {R}{L}{L}{C} 250* [a4]"` (`*` means the attack has extra effect text; opponent Pokemon omit `[aN]`).
+   - Pokemon `actions` are compact signature strings (plus dynamic `hp`/`baseHp` and `retreatCost`/`baseRetreatCost` when modified):
+     - Attacks: `"Rampaging Thunder {R}{L}{L}{C} 250* (->300) [a4]"` (`*` = attack has extra effect text; `(->...)` and `previewDamage` appear when live preview damage differs from printed; opponent Pokemon omit `[aN]` and `(->...)`).
      - Abilities (never carry `*`): `"[Ability] Trade [a11]"`, `"[Passive] ..."`, `"[Triggered] ..."`.
    - Use `ptcg_live_get_actions` whenever you need to re-enumerate legal main-phase actions (`attach`/`evolve` aggregate valid targets into `targetIds: [...]`).
    - Use `ptcg_live_get_card_info` (`card_source_ids` or `card_names`) whenever you need exact card text, attack conditions, or ability rules.
