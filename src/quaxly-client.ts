@@ -262,11 +262,10 @@ function applySectionDelta(rawState: any, forceFull: boolean) {
   return out;
 }
 
-export async function getLiveState(options?: {
+async function fetchRawLiveState(options?: {
   includeSelfEvents?: boolean;
   advanceCursor?: boolean;
   sinceSeq?: number;
-  allowDelta?: boolean;
 }) {
   const includeSelf = options?.includeSelfEvents ?? false;
   const advanceCursor = options?.advanceCursor ?? true;
@@ -285,6 +284,16 @@ export async function getLiveState(options?: {
   if (advanceCursor && typeof state?.latestEventSeq === 'number') {
     lastSeenEventSeq = state.latestEventSeq;
   }
+  return state;
+}
+
+export async function getLiveState(options?: {
+  includeSelfEvents?: boolean;
+  advanceCursor?: boolean;
+  sinceSeq?: number;
+  allowDelta?: boolean;
+}) {
+  const state = await fetchRawLiveState(options);
   return applySectionDelta(state, !options?.allowDelta);
 }
 
@@ -656,15 +665,15 @@ export async function waitForLiveTurn(
             });
           }
         }
-        const state = await getLiveState({ includeSelfEvents, advanceCursor: true, allowDelta: true });
-        if (actions.mode === 'selection' && state?.pendingSelection) {
-          const hasNewEvents = Array.isArray(state.newEvents) && state.newEvents.length > 0;
-          if (!hasNewEvents && !state.gameOver) {
-            return { ready: true, mode: 'selection', pendingSelection: state.pendingSelection };
+        const rawState = await fetchRawLiveState({ includeSelfEvents, advanceCursor: true });
+        if (actions.mode === 'selection' && rawState?.pendingSelection) {
+          const hasNewEvents = Array.isArray(rawState.newEvents) && rawState.newEvents.length > 0;
+          if (!hasNewEvents && !rawState.gameOver) {
+            return { ready: true, mode: 'selection', pendingSelection: rawState.pendingSelection };
           }
-          return { ready: true, mode: 'selection', state };
+          return { ready: true, mode: 'selection', state: applySectionDelta(rawState, false) };
         }
-        return { ready: true, state, actions: actions.actions ?? [] };
+        return { ready: true, state: applySectionDelta(rawState, false), actions: actions.actions ?? [] };
       }
     }
     await new Promise((r) => setTimeout(r, 250));
