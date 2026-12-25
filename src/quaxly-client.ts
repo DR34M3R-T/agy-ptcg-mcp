@@ -609,7 +609,8 @@ export async function waitForLiveTurn(
   waitAfter?: WaitAfterSnapshot
 ) {
   const start = Date.now();
-  const deadline = start + timeoutMs;
+  let deadline = start + timeoutMs;
+  let graceExtended = false;
   let sawProcessing = false;
   let sawInMatch = Boolean(waitAfter);
   let lastPoll: any = null;
@@ -667,34 +668,15 @@ export async function waitForLiveTurn(
       }
     }
     await new Promise((r) => setTimeout(r, 250));
-  }
-  if (sawInMatch && lastPoll?.isMyTurn && lastPoll?.isOperationProcessing) {
-    const graceDeadline = Date.now() + 3000;
-    while (Date.now() < graceDeadline) {
-      await new Promise((r) => setTimeout(r, 250));
-      const poll = await pollLiveState();
-      lastPoll = poll;
-      if (!poll.inMatch) {
-        return { ready: false, inMatch: false, state: poll };
-      }
-      if (poll.gameOver || poll.hasSelection || (!poll.isOperationProcessing && poll.isMyTurn && poll.canPerformNewActions)) {
-        const actions = await getLiveActions();
-        if (
-          poll.gameOver ||
-          actions.mode === 'selection' ||
-          (actions.mode === 'main' && Array.isArray(actions.actions) && actions.actions.length > 0)
-        ) {
-          const state = await getLiveState({ includeSelfEvents, advanceCursor: true, allowDelta: true });
-          if (actions.mode === 'selection' && state?.pendingSelection) {
-            const hasNewEvents = Array.isArray(state.newEvents) && state.newEvents.length > 0;
-            if (!hasNewEvents && !state.gameOver) {
-              return { ready: true, mode: 'selection', pendingSelection: state.pendingSelection };
-            }
-            return { ready: true, mode: 'selection', state };
-          }
-          return { ready: true, state, actions: actions.actions ?? [] };
-        }
-      }
+    if (
+      Date.now() >= deadline &&
+      !graceExtended &&
+      sawInMatch &&
+      lastPoll?.isMyTurn &&
+      lastPoll?.isOperationProcessing
+    ) {
+      graceExtended = true;
+      deadline = Date.now() + 3000;
     }
   }
   if (!sawInMatch) {
