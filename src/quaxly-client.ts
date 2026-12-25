@@ -94,6 +94,8 @@ type SectionSnapshot = {
   selfHand: string | null;
   selfDiscard: string | null;
   selfLostZone: string | null;
+  selfBenchById: Record<string, string>;
+  oppBenchById: Record<string, string>;
 };
 
 let deltaAnchor: {
@@ -109,6 +111,17 @@ function serializeSection(val: unknown): string | null {
   return val === undefined || val === null ? null : JSON.stringify(val);
 }
 
+function captureBenchMap(bench: unknown): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!Array.isArray(bench)) return map;
+  for (const p of bench) {
+    if (p && typeof p === 'object' && typeof (p as any).entityId === 'string') {
+      map[(p as any).entityId] = JSON.stringify(p);
+    }
+  }
+  return map;
+}
+
 function captureSections(state: any): SectionSnapshot {
   return {
     stadium: serializeSection(state?.stadium),
@@ -118,13 +131,36 @@ function captureSections(state: any): SectionSnapshot {
     selfHand: serializeSection(state?.self?.hand),
     selfDiscard: serializeSection(state?.self?.discard),
     selfLostZone: serializeSection(state?.self?.lostZone),
+    selfBenchById: captureBenchMap(state?.self?.bench),
+    oppBenchById: captureBenchMap(state?.opponent?.bench),
   };
+}
+
+function applyBenchItemDelta(bench: unknown, prevMap: Record<string, string>) {
+  if (!Array.isArray(bench) || Object.keys(prevMap).length === 0) return bench;
+  return bench.map((p) => {
+    if (
+      p &&
+      typeof p === 'object' &&
+      typeof (p as any).entityId === 'string' &&
+      prevMap[(p as any).entityId] === JSON.stringify(p)
+    ) {
+      return {
+        entityId: (p as any).entityId,
+        cardName: (p as any).cardName,
+        delta: '<no-change>',
+      };
+    }
+    return p;
+  });
 }
 
 function hasNonSelfEvent(newEvents: unknown): boolean {
   if (!Array.isArray(newEvents)) return false;
   return newEvents.some(
-    (line) => typeof line === 'string' && (line.includes(' AI] ') || line.includes(' SYS] '))
+    (line) =>
+      typeof line === 'string' &&
+      (line.includes(' OPP] ') || line.includes(' AI] ') || line.includes(' SYS] '))
   );
 }
 
@@ -185,6 +221,12 @@ function applySectionDelta(rawState: any, forceFull: boolean) {
 
   applyTopKey('stadium', prev.stadium, curSections.stadium);
   applyTopKey('opponent', prev.opponent, curSections.opponent);
+  if (out.opponent && typeof out.opponent === 'object' && Array.isArray(out.opponent.bench)) {
+    out.opponent = {
+      ...out.opponent,
+      bench: applyBenchItemDelta(out.opponent.bench, prev.oppBenchById),
+    };
+  }
 
   if (out.self && typeof out.self === 'object') {
     const selfCopy = { ...out.self };
@@ -199,6 +241,9 @@ function applySectionDelta(rawState: any, forceFull: boolean) {
     };
     applySelfKey('active', prev.selfActive, curSections.selfActive);
     applySelfKey('bench', prev.selfBench, curSections.selfBench);
+    if (Array.isArray(selfCopy.bench)) {
+      selfCopy.bench = applyBenchItemDelta(selfCopy.bench, prev.selfBenchById);
+    }
     applySelfKey('hand', prev.selfHand, curSections.selfHand);
     applySelfKey('discard', prev.selfDiscard, curSections.selfDiscard);
     applySelfKey('lostZone', prev.selfLostZone, curSections.selfLostZone);
@@ -325,7 +370,17 @@ async function waitBetweenBatchSteps(before: any, stepType?: string): Promise<{ 
 
 export async function takeLiveAction(body: Record<string, any>) {
   const start = Date.now();
-  const { wait = true, timeout_ms = 60000, batch, ...actionBody } = body;
+  const { wait = true, timeout_ms, batch, ...actionBody } = body;
+  const finalActionType =
+    Array.isArray(batch) && batch.length > 0
+      ? batch[batch.length - 1]?.type
+      : actionBody.type;
+  const isTurnPassing =
+    finalActionType === 'endTurn' ||
+    finalActionType === 'attack' ||
+    finalActionType === 'selection';
+  const effectiveTimeoutMs =
+    typeof timeout_ms === 'number' ? timeout_ms : isTurnPassing ? 120000 : 60000;
 
   if (Array.isArray(batch) && batch.length > 0) {
     const executedSteps: string[] = [];
@@ -366,7 +421,7 @@ export async function takeLiveAction(body: Record<string, any>) {
       if (i < batch.length - 1) {
         const between = await waitBetweenBatchSteps(lastBefore, lastType);
         if (between.stopEarly) {
-          const next = await waitForLiveTurn(timeout_ms);
+          const next = await waitForLiveTurn(effectiveTimeoutMs);
           const durationMs = Date.now() - start;
           const anomalies: string[] = [];
           if (durationMs >= 15000) anomalies.push('SLOW_ACTION');
@@ -386,7 +441,7 @@ export async function takeLiveAction(body: Record<string, any>) {
     }
 
     if (wait !== false) {
-      const next = await waitForLiveTurn(timeout_ms, false, {
+      const next = await waitForLiveTurn(effectiveTimeoutMs, false, {
         turnNumber: lastBefore?.turnNumber,
         latestEventSeq: lastBefore?.latestEventSeq,
         isSetupPhase: lastBefore?.isSetupPhase,
@@ -434,7 +489,7 @@ export async function takeLiveAction(body: Record<string, any>) {
   });
   if (res?.ok && wait !== false) {
     await new Promise((r) => setTimeout(r, 150));
-    const next = await waitForLiveTurn(timeout_ms, false, {
+    const next = await waitForLiveTurn(effectiveTimeoutMs, false, {
       turnNumber: before?.turnNumber,
       latestEventSeq: before?.latestEventSeq,
       isSetupPhase: before?.isSetupPhase,
@@ -549,7 +604,7 @@ export function getLiveCardInfo(options: { ids?: string[]; names?: string[] }) {
 }
 
 export async function waitForLiveTurn(
-  timeoutMs = 60000,
+  timeoutMs = 120000,
   includeSelfEvents = false,
   waitAfter?: WaitAfterSnapshot
 ) {
@@ -612,6 +667,35 @@ export async function waitForLiveTurn(
       }
     }
     await new Promise((r) => setTimeout(r, 250));
+  }
+  if (sawInMatch && lastPoll?.isMyTurn && lastPoll?.isOperationProcessing) {
+    const graceDeadline = Date.now() + 3000;
+    while (Date.now() < graceDeadline) {
+      await new Promise((r) => setTimeout(r, 250));
+      const poll = await pollLiveState();
+      lastPoll = poll;
+      if (!poll.inMatch) {
+        return { ready: false, inMatch: false, state: poll };
+      }
+      if (poll.gameOver || poll.hasSelection || (!poll.isOperationProcessing && poll.isMyTurn && poll.canPerformNewActions)) {
+        const actions = await getLiveActions();
+        if (
+          poll.gameOver ||
+          actions.mode === 'selection' ||
+          (actions.mode === 'main' && Array.isArray(actions.actions) && actions.actions.length > 0)
+        ) {
+          const state = await getLiveState({ includeSelfEvents, advanceCursor: true, allowDelta: true });
+          if (actions.mode === 'selection' && state?.pendingSelection) {
+            const hasNewEvents = Array.isArray(state.newEvents) && state.newEvents.length > 0;
+            if (!hasNewEvents && !state.gameOver) {
+              return { ready: true, mode: 'selection', pendingSelection: state.pendingSelection };
+            }
+            return { ready: true, mode: 'selection', state };
+          }
+          return { ready: true, state, actions: actions.actions ?? [] };
+        }
+      }
+    }
   }
   if (!sawInMatch) {
     const out = {
