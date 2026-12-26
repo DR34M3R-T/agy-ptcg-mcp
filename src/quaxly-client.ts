@@ -17,6 +17,7 @@ let lastActionKey: string | null = null;
 let lastActionTurn: number | null = null;
 let lastActionSeq: number | null = null;
 let lastSeenDebugMarkCount: number | null = null;
+let lastKnownDeckId: string | null = null;
 let lastKnownDeckName: string | null = null;
 let preMatchNotesShownAt: number | null = null;
 let notesInjectedMatchId: string | null = null;
@@ -583,6 +584,7 @@ export async function selectLiveDeck(body: { deckId?: string; deckName?: string;
     body: JSON.stringify(body),
   });
   if (res?.ok) {
+    lastKnownDeckId = res?.deckId || body.deckId || lastKnownDeckId;
     lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
   }
   return res;
@@ -602,6 +604,7 @@ export async function startLiveTestDeck(body: {
     body: JSON.stringify(body),
   });
   if (res?.ok) {
+    lastKnownDeckId = res?.deckId || body.deckId || (res?.pending ? null : lastKnownDeckId);
     lastKnownDeckName = res?.deckName || body.deckName || (res?.pending ? null : lastKnownDeckName);
     let matchNotes: ReturnType<typeof buildPreMatchNotesPayload>;
     try {
@@ -629,6 +632,7 @@ export async function startLiveMatchmaking(body: {
     body: JSON.stringify(body),
   });
   if (res?.ok) {
+    lastKnownDeckId = res?.deckId || body.deckId || lastKnownDeckId;
     lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
     let matchNotes: ReturnType<typeof buildPreMatchNotesPayload>;
     try {
@@ -696,7 +700,8 @@ export async function createLiveDeck(body: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (res?.ok && body.setActive && res?.deckName) {
+  if (res?.ok && body.setActive && res?.setActiveSuccess !== false && res?.deckName) {
+    lastKnownDeckId = res.deckId || lastKnownDeckId;
     lastKnownDeckName = res.deckName;
   }
   return res;
@@ -721,8 +726,16 @@ export async function updateLiveDeck(body: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (res?.ok && body.newName && lastKnownDeckName && body.deckName === lastKnownDeckName) {
-    lastKnownDeckName = res.deckName ?? body.newName;
+  if (res?.ok && body.newName) {
+    const matchedById = Boolean(body.deckId && lastKnownDeckId && body.deckId === lastKnownDeckId);
+    const matchedByName = Boolean(
+      body.deckName &&
+        lastKnownDeckName &&
+        body.deckName.toLowerCase() === lastKnownDeckName.toLowerCase()
+    );
+    if (matchedById || matchedByName) {
+      lastKnownDeckName = res.deckName ?? body.newName;
+    }
   }
   return res;
 }
