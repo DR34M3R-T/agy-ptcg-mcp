@@ -425,7 +425,7 @@ registerTool(
 
 registerTool(
   'ptcg_live_search_collection',
-  'Search cards in the player collection and return owned quantities (cardId, name, setId, displayNumber, regulation, format, tag, owned). Use owned_only=true when building for Ranked/Casual, or owned_only=false for Test Deck/Friend Match playtesting. Never crafts cards or spends currency.',
+  'Search cards in the player collection and return owned quantities (cardId, name, setId, displayNumber, regulation, formats ["std","exp","tt"], tag, owned). Use owned_only=true when building for Ranked/Casual, or owned_only=false for Test Deck/Friend Match playtesting. Never crafts cards or spends currency.',
   {
     query: z
       .string()
@@ -442,7 +442,7 @@ registerTool(
     format: z
       .string()
       .optional()
-      .describe('Optional format filter substring (e.g. "Standard", "Expanded").'),
+      .describe('Optional format filter ("std"/"Standard", "exp"/"Expanded", "tt"/"TrainerTrials").'),
     category: z
       .string()
       .optional()

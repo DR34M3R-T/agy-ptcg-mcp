@@ -262,76 +262,87 @@ export function deleteNote(key: string) {
 }
 
 export function buildPreMatchNotesPayload(deckName?: string | null) {
-  const listed = listNotes();
-  if (listed.count === 0) {
+  try {
+    const listed = listNotes();
+    if (listed.count === 0) {
+      return undefined;
+    }
+
+    const deckSlugFull = deckName ? slugifyDeckName(deckName) : '';
+    const deckSlugBase = deckSlugFull ? deckSlugFull.replace(/^decks\//, '') : '';
+
+    const matchedKeys: string[] = [];
+    const otherKeys: string[] = [];
+
+    for (const meta of listed.notes) {
+      const keyLower = meta.key.toLowerCase();
+      const baseLower = path.posix.basename(keyLower);
+      const isGeneral = keyLower === 'general';
+      const isMatchupNote = keyLower.startsWith('matchups/');
+      const isDeckMatch =
+        !isMatchupNote &&
+        Boolean(deckSlugBase) &&
+        (keyLower === deckSlugFull || baseLower === deckSlugBase);
+
+      if (isGeneral || isDeckMatch) {
+        matchedKeys.push(meta.key);
+      } else {
+        otherKeys.push(meta.key);
+      }
+    }
+
+    if (matchedKeys.length > 0) {
+      const notesDir = getNotesDir();
+      const loaded: Array<{ key: string; content: string }> = [];
+      let totalChars = 0;
+      let fitsInline = true;
+
+      for (const key of matchedKeys) {
+        let content: string;
+        try {
+          const filePath = resolveNotePath(notesDir, key);
+          content = fs.readFileSync(filePath, 'utf8');
+        } catch {
+          continue;
+        }
+        if (totalChars + content.length > INLINE_NOTES_CHAR_LIMIT) {
+          fitsInline = false;
+          break;
+        }
+        totalChars += content.length;
+        loaded.push({ key, content });
+      }
+
+      if (fitsInline && loaded.length > 0) {
+        return {
+          loaded,
+          ...(otherKeys.length > 0 ? { otherKeys } : {}),
+          hint: 'Prior cross-session notes loaded. Treat as evolving hypotheses—revise or drop outdated rules after the match. If the opponent reveals an archetype in otherKeys, call ptcg_live_read_notes as a baseline (do not assume the same 60 cards).',
+        };
+      }
+    }
+
+    return {
+      ...(matchedKeys.length > 0 ? { matchedKeys } : {}),
+      ...(otherKeys.length > 0 ? { otherKeys } : {}),
+      hint: 'Cross-session notes available. Call ptcg_live_read_notes before Turn 1, or mid-match if the opponent reveals an archetype in otherKeys (not necessarily the same 60 cards).',
+    };
+  } catch {
     return undefined;
   }
-
-  const deckSlugFull = deckName ? slugifyDeckName(deckName) : '';
-  const deckSlugBase = deckSlugFull ? deckSlugFull.replace(/^decks\//, '') : '';
-  const deckLower = deckName ? deckName.trim().toLowerCase() : '';
-
-  const matchedKeys: string[] = [];
-  const otherKeys: string[] = [];
-
-  for (const meta of listed.notes) {
-    const keyLower = meta.key.toLowerCase();
-    const baseLower = path.posix.basename(keyLower);
-    const titleLower = meta.title.toLowerCase();
-    const isGeneral = keyLower === 'general';
-    const isDeckMatch =
-      Boolean(deckSlugBase) &&
-      (keyLower === deckSlugFull ||
-        baseLower === deckSlugBase ||
-        (deckSlugBase.length >= 3 && keyLower.includes(deckSlugBase)) ||
-        (deckLower.length >= 3 && (keyLower.includes(deckLower) || titleLower.includes(deckLower))));
-
-    if (isGeneral || isDeckMatch) {
-      matchedKeys.push(meta.key);
-    } else {
-      otherKeys.push(meta.key);
-    }
-  }
-
-  if (matchedKeys.length > 0) {
-    const notesDir = getNotesDir();
-    const loaded: Array<{ key: string; content: string }> = [];
-    let totalChars = 0;
-    let fitsInline = true;
-
-    for (const key of matchedKeys) {
-      const filePath = resolveNotePath(notesDir, key);
-      const content = fs.readFileSync(filePath, 'utf8');
-      if (totalChars + content.length > INLINE_NOTES_CHAR_LIMIT) {
-        fitsInline = false;
-        break;
-      }
-      totalChars += content.length;
-      loaded.push({ key, content });
-    }
-
-    if (fitsInline) {
-      return {
-        loaded,
-        ...(otherKeys.length > 0 ? { otherKeys } : {}),
-        hint: 'Prior cross-session notes loaded. Treat as evolving hypotheses—revise or drop outdated rules after the match. If the opponent reveals an archetype in otherKeys, call ptcg_live_read_notes as a baseline (do not assume the same 60 cards).',
-      };
-    }
-  }
-
-  return {
-    ...(matchedKeys.length > 0 ? { matchedKeys } : {}),
-    ...(otherKeys.length > 0 ? { otherKeys } : {}),
-    hint: 'Cross-session notes available. Call ptcg_live_read_notes before Turn 1, or mid-match if the opponent reveals an archetype in otherKeys (not necessarily the same 60 cards).',
-  };
 }
 
 export function buildPostMatchReflectionPayload(deckName?: string | null) {
-  const listed = listNotes();
+  let existingKeys: string[] = [];
+  try {
+    existingKeys = listNotes().notes.map((n) => n.key);
+  } catch {
+    existingKeys = [];
+  }
   const suggestedDeckKey = deckName ? slugifyDeckName(deckName) : '';
 
   return {
-    existingKeys: listed.notes.map((n) => n.key),
+    existingKeys,
     ...(suggestedDeckKey ? { suggestedDeckKey } : {}),
     instruction:
       'Cross-session reflection: Write notes in Chinese (keep English card/attack/ability names as needed). Record only reusable, high-signal lessons (1-2 lines each: condition -> action/reason). NEVER write turn-by-turn logs; skip routine matches. Actively review existing notes (ptcg_live_read_notes) and revise, narrow, split, or delete (ptcg_live_write_notes / ptcg_live_delete_notes) outdated or wrong rules. You may also update opponent-archetype/matchup notes or deckbuilding ideas learned from the opponent. Organize keys freely (general, decks/<name>, matchups/<name>).',

@@ -18,7 +18,7 @@ let lastActionTurn: number | null = null;
 let lastActionSeq: number | null = null;
 let lastSeenDebugMarkCount: number | null = null;
 let lastKnownDeckName: string | null = null;
-let preMatchNotesShownForDeck: string | null = null;
+let preMatchNotesShownAt: number | null = null;
 let notesInjectedMatchId: string | null = null;
 let reflectionInjectedMatchId: string | null = null;
 const debugRing: Record<string, unknown>[] = [];
@@ -602,10 +602,15 @@ export async function startLiveTestDeck(body: {
     body: JSON.stringify(body),
   });
   if (res?.ok) {
-    lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
-    const matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+    lastKnownDeckName = res?.deckName || body.deckName || (res?.pending ? null : lastKnownDeckName);
+    let matchNotes: ReturnType<typeof buildPreMatchNotesPayload>;
+    try {
+      matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+    } catch {
+      matchNotes = undefined;
+    }
     if (matchNotes) {
-      preMatchNotesShownForDeck = lastKnownDeckName ?? '__any__';
+      preMatchNotesShownAt = Date.now();
       return { ...res, matchNotes };
     }
   }
@@ -625,9 +630,14 @@ export async function startLiveMatchmaking(body: {
   });
   if (res?.ok) {
     lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
-    const matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+    let matchNotes: ReturnType<typeof buildPreMatchNotesPayload>;
+    try {
+      matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+    } catch {
+      matchNotes = undefined;
+    }
     if (matchNotes) {
-      preMatchNotesShownForDeck = lastKnownDeckName ?? '__any__';
+      preMatchNotesShownAt = Date.now();
       return { ...res, matchNotes };
     }
   }
@@ -674,21 +684,25 @@ export function searchLiveCollection(options: {
   return requestJson(`/collection${qs ? `?${qs}` : ''}`);
 }
 
-export function createLiveDeck(body: {
+export async function createLiveDeck(body: {
   deckName: string;
   deckText?: string;
   cards?: Record<string, number>;
   setActive?: boolean;
   gameMode?: string;
 }) {
-  return requestJson('/decks/create', {
+  const res = await requestJson('/decks/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (res?.ok && body.setActive && res?.deckName) {
+    lastKnownDeckName = res.deckName;
+  }
+  return res;
 }
 
-export function updateLiveDeck(body: {
+export async function updateLiveDeck(body: {
   deckId?: string;
   deckName?: string;
   newName?: string;
@@ -702,11 +716,15 @@ export function updateLiveDeck(body: {
     toCardId?: string;
   }>;
 }) {
-  return requestJson('/decks/update', {
+  const res = await requestJson('/decks/update', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (res?.ok && body.newName && lastKnownDeckName && body.deckName === lastKnownDeckName) {
+    lastKnownDeckName = res.deckName ?? body.newName;
+  }
+  return res;
 }
 
 export function deleteLiveDeck(body: { deckId?: string; deckName?: string }) {
@@ -735,6 +753,7 @@ export async function waitForLiveTurn(
     if (!poll.inMatch) {
       if (sawInMatch) {
         deltaAnchor = null;
+        const tailEvents = await getLiveEvents({ includeSelfEvents }).catch(() => null);
         const matchKey = cursorMatchId ?? 'unknown';
         let postMatchReflection: ReturnType<typeof buildPostMatchReflectionPayload> | undefined;
         if (reflectionInjectedMatchId !== matchKey) {
@@ -750,6 +769,9 @@ export async function waitForLiveTurn(
           ready: false,
           inMatch: false,
           state: poll,
+          ...(Array.isArray(tailEvents?.events) && tailEvents.events.length > 0
+            ? { newEvents: tailEvents.events }
+            : {}),
           returnedToLobby: Boolean(lobby?.returnedToLobby),
           ...(lobby?.returnedToLobby ? {} : { lobbyError: lobby?.error || 'Timed out returning to lobby' }),
           ...(postMatchReflection ? { postMatchReflection } : {}),
@@ -815,16 +837,19 @@ export async function waitForLiveTurn(
         let matchNotes: ReturnType<typeof buildPreMatchNotesPayload> | undefined;
         if (poll.matchId && poll.matchId !== notesInjectedMatchId) {
           notesInjectedMatchId = poll.matchId;
-          if (preMatchNotesShownForDeck !== null) {
-            preMatchNotesShownForDeck = null;
-          } else {
-            if (!lastKnownDeckName) {
-              const d = await getLiveDecks({ page: 1, pageSize: 1 }).catch(() => null);
-              if (d?.decks?.[0]?.name) {
-                lastKnownDeckName = d.decks[0].name;
-              }
+          const shownRecently =
+            preMatchNotesShownAt !== null && Date.now() - preMatchNotesShownAt < 120000;
+          preMatchNotesShownAt = null;
+          if (!shownRecently) {
+            const d = await getLiveDecks({ page: 1, pageSize: 1 }).catch(() => null);
+            if (d?.decks?.[0]?.name) {
+              lastKnownDeckName = d.decks[0].name;
             }
-            matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+            try {
+              matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+            } catch {
+              matchNotes = undefined;
+            }
           }
         }
         if (actions.mode === 'selection' && rawState?.pendingSelection) {
