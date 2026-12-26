@@ -1,7 +1,7 @@
 {
   "name": "agy-ptcg-mcp",
   "displayName": "PTCG Live MCP",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "logo": "assets/logo.svg",
   "description": "Standalone Antigravity plugin exposing 11 Pokémon TCG Live MCP tools (via Quaxly.McpBridge) and ptcg-live-player skill for AI playtesting.",
   "author": "DR34M3R-T",
