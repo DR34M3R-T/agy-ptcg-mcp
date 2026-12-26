@@ -5,6 +5,16 @@ All notable changes to `agy-ptcg-mcp` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-26
+
+### Added
+- 对局终局（`gameOver: true` 或卸载对局）抓取完终局状态与未读战报后自动触发回大厅，并新增手动兜底工具 `ptcg_live_return_to_lobby`。
+- 新增用户级跨会话自由 Markdown 经验库（`~/.agy-ptcg-mcp/notes/`，支持 `PTCG_NOTES_DIR` 覆盖）与 4 个工具：`ptcg_live_list_notes`、`ptcg_live_read_notes`、`ptcg_live_write_notes`、`ptcg_live_delete_notes`。支持开局内联加载（`general` + `decks/<slug>`，`matchups/*` 保留在 `otherKeys`）、对局中查对手原型（不假设同构 60 张）、终局中文复盘提醒（`postMatchReflection`）及 IO 异常隔离。
+- 新增 4 个收藏查询与卡组编辑工具（共 20 个工具）：`ptcg_live_search_collection`、`ptcg_live_create_deck`、`ptcg_live_update_deck`、`ptcg_live_delete_deck`，统一支持 `playableModes`（`{ validRule, friendMatch, testDeck }`）与 `missingCards`，全程严禁自动合卡。
+
+### Fixed
+- 修复 `lastKnownDeckName` 跨局追踪失准（支持按 `deckId` 改名同步与 `preMatchNotesShownAt` 120s 过期保护）。
+
 ## [0.2.1] - 2026-12-26
 
 ### Changed
