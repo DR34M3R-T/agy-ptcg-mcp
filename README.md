@@ -1,10 +1,12 @@
 # agy-ptcg-mcp
 
-独立自包含的 Antigravity 插件，内置 11 个 `ptcg_live_*` MCP 工具（对接 `Quaxly.McpBridge`）与 `ptcg-live-player` 技能，无需依赖 `mcp-server`。
+独立自包含的 Antigravity 插件，内置 20 个 `ptcg_live_*` MCP 工具（对接 `Quaxly.McpBridge`）与 `ptcg-live-player` 技能，无需依赖 `mcp-server`。
 
-## 暴露的 11 个 MCP 工具
+## 暴露的 20 个 MCP 工具
 - **状态与事件**：`ptcg_live_status`、`ptcg_live_get_state`、`ptcg_live_get_events`、`ptcg_live_get_actions`
-- **对局执行与等待**：`ptcg_live_take_action`（支持 `batch` 串行批执行与 `wait: true` 状态推进等待）、`ptcg_live_wait_for_turn`
+- **对局执行与等待**：`ptcg_live_take_action`（支持 `batch` 串行批执行与 `wait: true` 状态推进等待）、`ptcg_live_wait_for_turn`（终局抓完战报后自动回大厅，开局/终局自动附带跨会话笔记或复盘提醒）、`ptcg_live_return_to_lobby`（手动回大厅兜底）
+- **跨会话经验库**：`ptcg_live_list_notes`、`ptcg_live_read_notes`、`ptcg_live_write_notes`、`ptcg_live_delete_notes`（用户级自由 Markdown 目录 `~/.agy-ptcg-mcp/notes/`，支持 `PTCG_NOTES_DIR` 覆盖，不限结构、鼓励随认知加深修正或删除旧结论）
+- **卡组编辑与收藏**：`ptcg_live_search_collection`、`ptcg_live_create_deck`、`ptcg_live_update_deck`、`ptcg_live_delete_deck`（绝不自动合卡，保存后返回缺卡清单与校验结果）
 - **卡组、匹配与查卡**：`ptcg_live_get_decks`、`ptcg_live_select_deck`、`ptcg_live_start_test_deck`、`ptcg_live_start_ranked_match`、`ptcg_live_get_card_info`
 
 ## 核心特性

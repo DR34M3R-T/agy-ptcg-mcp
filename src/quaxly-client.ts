@@ -1,6 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {
+  buildPostMatchReflectionPayload,
+  buildPreMatchNotesPayload,
+} from './notes-store';
 
 const DEFAULT_BASE_URL = process.env.QUAXLY_MCP_URL || 'http://127.0.0.1:27182';
 const DEBUG_LOG_PATH = path.join(os.tmpdir(), 'agy-ptcg-mcp', 'debug-log.jsonl');
@@ -13,6 +17,10 @@ let lastActionKey: string | null = null;
 let lastActionTurn: number | null = null;
 let lastActionSeq: number | null = null;
 let lastSeenDebugMarkCount: number | null = null;
+let lastKnownDeckName: string | null = null;
+let preMatchNotesShownForDeck: string | null = null;
+let notesInjectedMatchId: string | null = null;
+let reflectionInjectedMatchId: string | null = null;
 const debugRing: Record<string, unknown>[] = [];
 
 function logDebugEntry(entry: Record<string, unknown>) {
@@ -568,15 +576,19 @@ export function getLiveDecks(options?: {
   return requestJson(`/decks${qs ? `?${qs}` : ''}`);
 }
 
-export function selectLiveDeck(body: { deckId?: string; deckName?: string; gameMode?: string }) {
-  return requestJson('/decks/select', {
+export async function selectLiveDeck(body: { deckId?: string; deckName?: string; gameMode?: string }) {
+  const res = await requestJson('/decks/select', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (res?.ok) {
+    lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
+  }
+  return res;
 }
 
-export function startLiveTestDeck(body: {
+export async function startLiveTestDeck(body: {
   deckId?: string;
   deckName?: string;
   gameMode?: string;
@@ -584,23 +596,52 @@ export function startLiveTestDeck(body: {
   aiDeckName?: string;
   enableTimers?: boolean;
 }) {
-  return requestJson('/decks/test', {
+  const res = await requestJson('/decks/test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+  if (res?.ok) {
+    lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
+    const matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+    if (matchNotes) {
+      preMatchNotesShownForDeck = lastKnownDeckName ?? '__any__';
+      return { ...res, matchNotes };
+    }
+  }
+  return res;
 }
 
-export function startLiveMatchmaking(body: {
+export async function startLiveMatchmaking(body: {
   deckId?: string;
   deckName?: string;
   gameMode?: string;
   gameplayType?: string;
 }) {
-  return requestJson('/decks/matchmaking', {
+  const res = await requestJson('/decks/matchmaking', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+  });
+  if (res?.ok) {
+    lastKnownDeckName = res?.deckName || body.deckName || lastKnownDeckName;
+    const matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+    if (matchNotes) {
+      preMatchNotesShownForDeck = lastKnownDeckName ?? '__any__';
+      return { ...res, matchNotes };
+    }
+  }
+  return res;
+}
+
+export function returnToLiveLobby(options?: { timeoutMs?: number; force?: boolean }) {
+  return requestJson('/match/return-lobby', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+      ...(options?.force !== undefined ? { force: options.force } : {}),
+    }),
   });
 }
 
@@ -610,6 +651,70 @@ export function getLiveCardInfo(options: { ids?: string[]; names?: string[] }) {
   if (options.names && options.names.length > 0) params.set('names', options.names.join(','));
   const qs = params.toString();
   return requestJson(`/cards${qs ? `?${qs}` : ''}`);
+}
+
+export function searchLiveCollection(options: {
+  query?: string;
+  ids?: string[];
+  set?: string;
+  format?: string;
+  category?: string;
+  ownedOnly?: boolean;
+  limit?: number;
+}) {
+  const params = new URLSearchParams();
+  if (options.query) params.set('query', options.query);
+  if (options.ids && options.ids.length > 0) params.set('ids', options.ids.join(','));
+  if (options.set) params.set('set', options.set);
+  if (options.format) params.set('format', options.format);
+  if (options.category) params.set('category', options.category);
+  if (options.ownedOnly !== undefined) params.set('ownedOnly', String(options.ownedOnly));
+  if (options.limit !== undefined) params.set('limit', String(options.limit));
+  const qs = params.toString();
+  return requestJson(`/collection${qs ? `?${qs}` : ''}`);
+}
+
+export function createLiveDeck(body: {
+  deckName: string;
+  deckText?: string;
+  cards?: Record<string, number>;
+  setActive?: boolean;
+  gameMode?: string;
+}) {
+  return requestJson('/decks/create', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function updateLiveDeck(body: {
+  deckId?: string;
+  deckName?: string;
+  newName?: string;
+  deckText?: string;
+  cards?: Record<string, number>;
+  changes?: Array<{
+    op: 'add' | 'remove' | 'set' | 'replace';
+    cardId?: string;
+    count?: number;
+    fromCardId?: string;
+    toCardId?: string;
+  }>;
+}) {
+  return requestJson('/decks/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteLiveDeck(body: { deckId?: string; deckName?: string }) {
+  return requestJson('/decks/delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }
 
 export async function waitForLiveTurn(
@@ -629,7 +734,26 @@ export async function waitForLiveTurn(
     lastPoll = poll;
     if (!poll.inMatch) {
       if (sawInMatch) {
-        return { ready: false, inMatch: false, state: poll };
+        deltaAnchor = null;
+        const matchKey = cursorMatchId ?? 'unknown';
+        let postMatchReflection: ReturnType<typeof buildPostMatchReflectionPayload> | undefined;
+        if (reflectionInjectedMatchId !== matchKey) {
+          reflectionInjectedMatchId = matchKey;
+          postMatchReflection = buildPostMatchReflectionPayload(lastKnownDeckName);
+        }
+        const lobby = await returnToLiveLobby({ timeoutMs: 12000 }).catch((err: any) => ({
+          ok: false,
+          returnedToLobby: false,
+          error: err?.message || String(err),
+        }));
+        return {
+          ready: false,
+          inMatch: false,
+          state: poll,
+          returnedToLobby: Boolean(lobby?.returnedToLobby),
+          ...(lobby?.returnedToLobby ? {} : { lobbyError: lobby?.error || 'Timed out returning to lobby' }),
+          ...(postMatchReflection ? { postMatchReflection } : {}),
+        };
       }
       await new Promise((r) => setTimeout(r, 500));
       continue;
@@ -666,14 +790,66 @@ export async function waitForLiveTurn(
           }
         }
         const rawState = await fetchRawLiveState({ includeSelfEvents, advanceCursor: true });
+        if (poll.gameOver || rawState?.gameOver) {
+          deltaAnchor = null;
+          const matchKey = poll.matchId ?? cursorMatchId ?? 'unknown';
+          let postMatchReflection: ReturnType<typeof buildPostMatchReflectionPayload> | undefined;
+          if (reflectionInjectedMatchId !== matchKey) {
+            reflectionInjectedMatchId = matchKey;
+            postMatchReflection = buildPostMatchReflectionPayload(lastKnownDeckName);
+          }
+          const lobby = await returnToLiveLobby({ timeoutMs: 25000 }).catch((err: any) => ({
+            ok: false,
+            returnedToLobby: false,
+            error: err?.message || String(err),
+          }));
+          return {
+            ready: true,
+            state: applySectionDelta(rawState, true),
+            actions: actions.actions ?? [],
+            returnedToLobby: Boolean(lobby?.returnedToLobby),
+            ...(lobby?.returnedToLobby ? {} : { lobbyError: lobby?.error || 'Timed out returning to lobby' }),
+            ...(postMatchReflection ? { postMatchReflection } : {}),
+          };
+        }
+        let matchNotes: ReturnType<typeof buildPreMatchNotesPayload> | undefined;
+        if (poll.matchId && poll.matchId !== notesInjectedMatchId) {
+          notesInjectedMatchId = poll.matchId;
+          if (preMatchNotesShownForDeck !== null) {
+            preMatchNotesShownForDeck = null;
+          } else {
+            if (!lastKnownDeckName) {
+              const d = await getLiveDecks({ page: 1, pageSize: 1 }).catch(() => null);
+              if (d?.decks?.[0]?.name) {
+                lastKnownDeckName = d.decks[0].name;
+              }
+            }
+            matchNotes = buildPreMatchNotesPayload(lastKnownDeckName);
+          }
+        }
         if (actions.mode === 'selection' && rawState?.pendingSelection) {
           const hasNewEvents = Array.isArray(rawState.newEvents) && rawState.newEvents.length > 0;
           if (!hasNewEvents && !rawState.gameOver) {
-            return { ready: true, mode: 'selection', pendingSelection: rawState.pendingSelection };
+            return {
+              ready: true,
+              mode: 'selection',
+              pendingSelection: rawState.pendingSelection,
+              ...(matchNotes ? { matchNotes } : {}),
+            };
           }
-          return { ready: true, mode: 'selection', state: applySectionDelta(rawState, false) };
+          return {
+            ready: true,
+            mode: 'selection',
+            state: applySectionDelta(rawState, false),
+            ...(matchNotes ? { matchNotes } : {}),
+          };
         }
-        return { ready: true, state: applySectionDelta(rawState, false), actions: actions.actions ?? [] };
+        return {
+          ready: true,
+          state: applySectionDelta(rawState, false),
+          actions: actions.actions ?? [],
+          ...(matchNotes ? { matchNotes } : {}),
+        };
       }
     }
     await new Promise((r) => setTimeout(r, 250));

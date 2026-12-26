@@ -2,16 +2,27 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import {
+  deleteNote,
+  listNotes,
+  readNotes,
+  writeNote,
+} from './notes-store';
+import {
+  createLiveDeck,
+  deleteLiveDeck,
   getLiveActions,
   getLiveCardInfo,
   getLiveDecks,
   getLiveEvents,
   getLiveState,
   getLiveStatus,
+  returnToLiveLobby,
+  searchLiveCollection,
   selectLiveDeck,
   startLiveMatchmaking,
   startLiveTestDeck,
   takeLiveAction,
+  updateLiveDeck,
   waitForLiveTurn,
 } from './quaxly-client';
 
@@ -193,7 +204,7 @@ registerTool(
 
 registerTool(
   'ptcg_live_wait_for_turn',
-  'Wait until the PTCG Live desktop client has an actionable turn, pending selection prompt, or gameOver, returning compact board state (or lightweight pendingSelection) plus unseen events (opponent/system + whitelisted self draws/prizes/coin flips/reveals). Hand cards use compact strings ("eN:CardName" or "eN:PokemonName [cardSourceId]"), effects/playerEffects use compact strings ("[P|N] Source: Type Val (Duration)" where [P]=positive/beneficial to holder, [N]=negative/restrictive, unsigned Val magnitude, default UntilCanceled omitted), Pokemon hp and retreatCost are live effective values (baseHp/baseRetreatCost included when modified), attack actions include previewDamage when modified, and Pokemon actions use compact strings: "AttackName {Cost} Dmg* (->Preview) [aN]" (* = attack has effect text; (->Preview) = live client preview damage when modified), "[Ability] Name [aN]", "[Passive] Name", "[Triggered] Name". When delta:true, unchanged non-empty sections show "<no-change>" and unchanged individual bench Pokemon show { entityId, cardName, delta: "<no-change>" }.',
+  'Wait until the PTCG Live desktop client has an actionable turn, pending selection prompt, or gameOver, returning compact board state (or lightweight pendingSelection) plus unseen events (opponent/system + whitelisted self draws/prizes/coin flips/reveals). Hand cards use compact strings ("eN:CardName" or "eN:PokemonName [cardSourceId]"), effects/playerEffects use compact strings ("[P|N] Source: Type Val (Duration)" where [P]=positive/beneficial to holder, [N]=negative/restrictive, unsigned Val magnitude, default UntilCanceled omitted), Pokemon hp and retreatCost are live effective values (baseHp/baseRetreatCost included when modified), attack actions include previewDamage when modified, and Pokemon actions use compact strings: "AttackName {Cost} Dmg* (->Preview) [aN]" (* = attack has effect text; (->Preview) = live client preview damage when modified), "[Ability] Name [aN]", "[Passive] Name", "[Triggered] Name". When delta:true, unchanged non-empty sections show "<no-change>" and unchanged individual bench Pokemon show { entityId, cardName, delta: "<no-change>" }. On gameOver, automatically returns to lobby and attaches postMatchReflection.',
   {
     timeout_ms: z
       .number()
@@ -211,7 +222,7 @@ registerTool(
 
 registerTool(
   'ptcg_live_get_decks',
-  'List decks in the PTCG Live client with pagination (default 20 decks/page, returning deck name, ID, validity, 2 distinct previewCards, and remainingCount for paging). Pass deck_id/deck_name with include_cards=true to inspect a specific deck list. Before starting a match with an unfamiliar deck, call this once with deck_id and include_cards=true to review the full 60-card list.',
+  'List decks in the PTCG Live client with pagination (default 20 decks/page, returning deck name, ID, validity, 2 distinct previewCards, and remainingCount for paging). Pass deck_id/deck_name with include_cards=true to inspect a specific deck list along with playableModes ({ validRule: ["std","exp","tt"], friendMatch: ["std","exp"], testDeck }) and missingCards. Before starting a match with an unfamiliar deck, call this once with deck_id and include_cards=true to review the full 60-card list.',
   {
     page: z
       .number()
@@ -339,6 +350,209 @@ registerTool(
   },
   async ({ card_source_ids, card_names }) =>
     ok(await getLiveCardInfo({ ids: card_source_ids, names: card_names }))
+);
+
+registerTool(
+  'ptcg_live_return_to_lobby',
+  'Return the PTCG Live client from a finished match (post-match results/reward screens) back to the main lobby. Normally triggered automatically after gameOver is observed; call this as a manual fallback if the client stays on a post-match or reward overlay.',
+  {
+    timeout_ms: z
+      .number()
+      .int()
+      .min(3000)
+      .max(60000)
+      .optional()
+      .describe('Maximum milliseconds to wait for lobby readiness (default 25000).'),
+    force: z
+      .boolean()
+      .default(false)
+      .describe('Force attempting lobby return even if gameOver is false (use with caution).'),
+  },
+  async ({ timeout_ms, force }) => ok(await returnToLiveLobby({ timeoutMs: timeout_ms, force }))
+);
+
+registerTool(
+  'ptcg_live_list_notes',
+  'List cross-session PTCG Markdown notes (~/.agy-ptcg-mcp/notes/ or PTCG_NOTES_DIR) with key, title, lineCount, sizeBytes, and updatedAt.',
+  {},
+  async () => ok(listNotes())
+);
+
+registerTool(
+  'ptcg_live_read_notes',
+  'Read cross-session PTCG notes by key, keys, or all=true. Re-evaluate older notes critically as understanding deepens.',
+  {
+    key: z
+      .string()
+      .optional()
+      .describe('Single note key to read (e.g. "general" or "decks/dragapult-ex").'),
+    keys: z
+      .array(z.string())
+      .optional()
+      .describe('Multiple note keys to read in one call.'),
+    all: z
+      .boolean()
+      .default(false)
+      .describe('Set true to read all existing notes (capped at 20 files / 64 KB).'),
+  },
+  async ({ key, keys, all }) => ok(readNotes({ key, keys, all }))
+);
+
+registerTool(
+  'ptcg_live_write_notes',
+  'Create or overwrite a freeform Markdown note (e.g. general, decks/<name>, matchups/<name>). Write notes in Chinese (keep English card/attack/ability names as needed for exact board matching). Keep entries concise (1-2 lines: condition -> action/reason; split/prune past ~60 lines). Never log play-by-play; freely revise or replace outdated rules.',
+  {
+    key: z
+      .string()
+      .describe('Logical note key without .md (e.g. "general", "decks/dragapult-ex", "matchups/wall-decks", or any topic path).'),
+    content: z
+      .string()
+      .describe('Complete freeform Markdown content for this note (replaces existing file).'),
+  },
+  async ({ key, content }) => ok(writeNote(key, content))
+);
+
+registerTool(
+  'ptcg_live_delete_notes',
+  'Delete an obsolete, redundant, or merged cross-session PTCG note by key.',
+  {
+    key: z
+      .string()
+      .describe('Note key to delete (without .md).'),
+  },
+  async ({ key }) => ok(deleteNote(key))
+);
+
+registerTool(
+  'ptcg_live_search_collection',
+  'Search cards in the player collection and return owned quantities (cardId, name, setId, displayNumber, regulation, format, tag, owned). Use owned_only=true when building for Ranked/Casual, or owned_only=false for Test Deck/Friend Match playtesting. Never crafts cards or spends currency.',
+  {
+    query: z
+      .string()
+      .optional()
+      .describe('Card name or keyword to search (e.g. "Dragapult" or "Crispin").'),
+    ids: z
+      .array(z.string())
+      .optional()
+      .describe('Specific card source IDs to check owned quantities for.'),
+    set: z
+      .string()
+      .optional()
+      .describe('Optional set ID filter (e.g. "sv6", "twm").'),
+    format: z
+      .string()
+      .optional()
+      .describe('Optional format filter substring (e.g. "Standard", "Expanded").'),
+    category: z
+      .string()
+      .optional()
+      .describe('Optional category filter: Pokemon, Trainer, Energy, Supporter, Item, Tool, Stadium.'),
+    owned_only: z
+      .boolean()
+      .default(true)
+      .describe('When true (default), return only cards with owned > 0.'),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(30)
+      .describe('Max results to return (default 30, max 100).'),
+  },
+  async ({ query, ids, set, format, category, owned_only, limit }) =>
+    ok(
+      await searchLiveCollection({
+        query,
+        ids,
+        set,
+        format,
+        category,
+        ownedOnly: owned_only,
+        limit,
+      })
+    )
+);
+
+registerTool(
+  'ptcg_live_create_deck',
+  'Create and save a new deck in PTCG Live from standard PTCGL deckText (e.g. "4 Dreepy TWM 128") or a cards ID map ({ cardId: count }). Unowned cards are allowed to be saved for Test Deck/Friend Match playtesting; returns playableModes ({ validRule: ["std","exp","tt"], friendMatch: ["std","exp"], testDeck }; "std" in validRule means Ranked-eligible) and missingCards. Never crafts cards or spends currency.',
+  {
+    deck_name: z.string().describe('Name for the new deck.'),
+    deck_text: z
+      .string()
+      .optional()
+      .describe('Standard PTCGL clipboard deck list text (provide either deck_text or cards).'),
+    cards: z
+      .record(z.string(), z.number().int().min(1))
+      .optional()
+      .describe('Map of cardId -> quantity (alternative to deck_text).'),
+    set_active: z
+      .boolean()
+      .default(false)
+      .describe('Set the newly created deck as active for game_mode.'),
+    game_mode: z
+      .enum(['Standard', 'Expanded', 'TrainerTrials'])
+      .default('Standard')
+      .describe('Game mode when set_active=true.'),
+  },
+  async ({ deck_name, deck_text, cards, set_active, game_mode }) =>
+    ok(
+      await createLiveDeck({
+        deckName: deck_name,
+        deckText: deck_text,
+        cards,
+        setActive: set_active,
+        gameMode: game_mode,
+      })
+    )
+);
+
+registerTool(
+  'ptcg_live_update_deck',
+  'Update an existing deck in PTCG Live (rename, full replace via deck_text/cards, or incremental changes: add/remove/set/replace). Unowned cards are allowed to be saved for Test Deck/Friend Match playtesting; returns playableModes ({ validRule, friendMatch, testDeck }) and missingCards. Never crafts cards or spends currency.',
+  {
+    deck_id: z.string().optional().describe('Target deck ID (preferred over deck_name).'),
+    deck_name: z.string().optional().describe('Target deck name if deck_id is omitted.'),
+    new_name: z.string().optional().describe('Optional new name for the deck.'),
+    deck_text: z.string().optional().describe('Replace entire card list using PTCGL deck list text.'),
+    cards: z
+      .record(z.string(), z.number().int().min(1))
+      .optional()
+      .describe('Replace entire card list using cardId -> quantity map.'),
+    changes: z
+      .array(
+        z.object({
+          op: z.enum(['add', 'remove', 'set', 'replace']).describe('Incremental edit operation.'),
+          cardId: z.string().optional().describe('Card ID for add/remove/set.'),
+          count: z.number().int().min(0).optional().describe('Quantity delta (for add/remove/replace) or final count (for set).'),
+          fromCardId: z.string().optional().describe('Source card ID for replace.'),
+          toCardId: z.string().optional().describe('Destination card ID for replace.'),
+        })
+      )
+      .optional()
+      .describe('Ordered list of incremental card edits (do not combine with deck_text or cards).'),
+  },
+  async ({ deck_id, deck_name, new_name, deck_text, cards, changes }) =>
+    ok(
+      await updateLiveDeck({
+        deckId: deck_id,
+        deckName: deck_name,
+        newName: new_name,
+        deckText: deck_text,
+        cards,
+        changes,
+      })
+    )
+);
+
+registerTool(
+  'ptcg_live_delete_deck',
+  'Delete a deck from PTCG Live by exact deck_id or exact deck_name (refuses ambiguous substring deletes).',
+  {
+    deck_id: z.string().optional().describe('Exact deck ID to delete (preferred).'),
+    deck_name: z.string().optional().describe('Exact deck name to delete if deck_id is omitted.'),
+  },
+  async ({ deck_id, deck_name }) => ok(await deleteLiveDeck({ deckId: deck_id, deckName: deck_name }))
 );
 
 async function main() {
